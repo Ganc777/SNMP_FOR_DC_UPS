@@ -1,6 +1,6 @@
 //==============================================================
 // SNMP_FOR_DC_UPS
-// Release : R10.9
+// Release : R11.0
 // File    : storage.h
 //==============================================================
 // Структура Config и API NVS.
@@ -12,6 +12,8 @@
 //   R09.0: добавлены uiLang, uiEventMask.
 //   R09.6: ntpUse удалён; добавлены ntpSyncHour, ntpSyncMin.
 //   R10.9: добавлены otaUser, otaPass (хранятся в NVS).
+//   R11.0: добавлены поля MQTT (mqEnable, mqHost, mqPort, mqUser,
+//          mqPass, mqClientId, mqBase, mqPeriod, mqEvents).
 //==============================================================
 
 #ifndef STORAGE_H
@@ -104,6 +106,17 @@ struct Config {
     // R10.9: OTA
     String   otaUser;
     String   otaPass;
+
+    // R11.0: MQTT
+    bool     mqEnable;      // публикация включена
+    String   mqHost;        // адрес брокера
+    uint16_t mqPort;        // порт (1883)
+    String   mqUser;        // логин (пусто — анонимно)
+    String   mqPass;        // пароль
+    String   mqClientId;    // Client ID (пусто — авто из MAC)
+    String   mqBase;        // база топиков, например "snmp_ups/ups1"
+    uint16_t mqPeriod;      // период публикации статуса, сек (0 — по событию)
+    uint16_t mqEvents;      // маска категорий событий (MQ_EV_*)
 };
 
 void storageLoad(Config &cfg);
