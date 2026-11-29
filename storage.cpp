@@ -1,6 +1,6 @@
 //==============================================================
 // SNMP_FOR_DC_UPS
-// Release : R10.9
+// Release : R11.0
 // File    : storage.cpp
 //==============================================================
 // Реализация загрузки/сохранения Config в NVS.
@@ -12,6 +12,7 @@
 //   R09.0: uiLang, uiEventMask.
 //   R09.6: ntpUse удалён; ntpSyncHour, ntpSyncMin.
 //   R10.9: otaUser, otaPass — в NVS. Дефолты из config.h.
+//   R11.0: поля MQTT в defaults/load/save/dump (NVS-ключи mq*).
 //==============================================================
 
 #include "storage.h"
@@ -89,6 +90,17 @@ void storageFillDefaults(Config &cfg) {
     cfg.emEnable          = EM_ENABLE_DEFAULT;
     cfg.emPeriod          = EM_PERIOD_DEFAULT;
     cfg.emEvents          = EM_EVENTS_DEFAULT;
+
+    // R11.0: MQTT
+    cfg.mqEnable          = MQTT_ENABLE_DEFAULT;
+    cfg.mqHost            = MQTT_HOST_DEFAULT;
+    cfg.mqPort            = MQTT_PORT_DEFAULT;
+    cfg.mqUser            = MQTT_USER_DEFAULT;
+    cfg.mqPass            = MQTT_PASS_DEFAULT;
+    cfg.mqClientId        = MQTT_CLIENTID_DEFAULT;
+    cfg.mqBase            = MQTT_TOPIC_BASE_DEFAULT;
+    cfg.mqPeriod          = MQTT_PERIOD_DEFAULT;
+    cfg.mqEvents          = MQTT_EVENTS_DEFAULT;
 
     cfg.uiLang            = "ru";
     cfg.uiEventMask       = 0x00FF;
@@ -170,6 +182,17 @@ void storageLoad(Config &cfg) {
     cfg.emPeriod      = prefs.getUShort("emPeriod", cfg.emPeriod);
     cfg.emEvents      = prefs.getUShort("emEvents", cfg.emEvents);
 
+    // R11.0: MQTT
+    cfg.mqEnable      = prefs.getBool  ("mqEnable", cfg.mqEnable);
+    cfg.mqHost        = prefs.getString("mqHost",   cfg.mqHost);
+    cfg.mqPort        = prefs.getUShort("mqPort",   cfg.mqPort);
+    cfg.mqUser        = prefs.getString("mqUser",   cfg.mqUser);
+    cfg.mqPass        = prefs.getString("mqPass",   cfg.mqPass);
+    cfg.mqClientId    = prefs.getString("mqCliId",  cfg.mqClientId);
+    cfg.mqBase        = prefs.getString("mqBase",   cfg.mqBase);
+    cfg.mqPeriod      = prefs.getUShort("mqPeriod", cfg.mqPeriod);
+    cfg.mqEvents      = prefs.getUShort("mqEvents", cfg.mqEvents);
+
     cfg.uiLang        = prefs.getString("uiLang",   cfg.uiLang);
     cfg.uiEventMask   = prefs.getUShort("uiEvMask", cfg.uiEventMask);
 
@@ -183,6 +206,10 @@ void storageLoad(Config &cfg) {
 
     if (cfg.ntpSyncHour > 23) cfg.ntpSyncHour = NTP_SYNC_HOUR_DEFAULT;
     if (cfg.ntpSyncMin  > 59) cfg.ntpSyncMin  = NTP_SYNC_MIN_DEFAULT;
+
+    // R11.0: защита от некорректных значений MQTT в NVS
+    if (cfg.mqPort   == 0)   cfg.mqPort   = MQTT_PORT_DEFAULT;
+    if (cfg.mqPeriod > 3600) cfg.mqPeriod = MQTT_PERIOD_DEFAULT;
 
     DbgInfo("Config loaded from NVS");
 }
@@ -257,6 +284,17 @@ void storageSave(const Config &cfg) {
     prefs.putBool  ("emEnable", cfg.emEnable);
     prefs.putUShort("emPeriod", cfg.emPeriod);
     prefs.putUShort("emEvents", cfg.emEvents);
+
+    // R11.0: MQTT
+    prefs.putBool  ("mqEnable", cfg.mqEnable);
+    prefs.putString("mqHost",   cfg.mqHost);
+    prefs.putUShort("mqPort",   cfg.mqPort);
+    prefs.putString("mqUser",   cfg.mqUser);
+    prefs.putString("mqPass",   cfg.mqPass);
+    prefs.putString("mqCliId",  cfg.mqClientId);
+    prefs.putString("mqBase",   cfg.mqBase);
+    prefs.putUShort("mqPeriod", cfg.mqPeriod);
+    prefs.putUShort("mqEvents", cfg.mqEvents);
 
     prefs.putString("uiLang",   cfg.uiLang);
     prefs.putUShort("uiEvMask", cfg.uiEventMask);
@@ -336,6 +374,17 @@ void storageDump(const Config &cfg) {
     DbgInfo("EM to          : %s", cfg.emTo.c_str());
     DbgInfo("EM period      : %u", (unsigned)cfg.emPeriod);
     DbgInfo("EM events mask : 0x%04X", (unsigned)cfg.emEvents);
+    // R11.0: MQTT — пароль не выводим, только длину
+    DbgInfo("MQTT enable    : %s", cfg.mqEnable ? "yes" : "no");
+    DbgInfo("MQTT broker    : %s:%u",
+            cfg.mqHost.c_str(), (unsigned)cfg.mqPort);
+    DbgInfo("MQTT user      : %s", cfg.mqUser.c_str());
+    DbgInfo("MQTT pass len  : %u", (unsigned)cfg.mqPass.length());
+    DbgInfo("MQTT client id : %s",
+            cfg.mqClientId.length() ? cfg.mqClientId.c_str() : "(auto)");
+    DbgInfo("MQTT base topic: %s", cfg.mqBase.c_str());
+    DbgInfo("MQTT period    : %u s", (unsigned)cfg.mqPeriod);
+    DbgInfo("MQTT events    : 0x%04X", (unsigned)cfg.mqEvents);
     DbgInfo("UI lang        : %s", cfg.uiLang.c_str());
     DbgInfo("UI event mask  : 0x%04X", (unsigned)cfg.uiEventMask);
     // R10.9: OTA — не выводим пароль, только длину
