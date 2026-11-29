@@ -3,7 +3,7 @@
 > Готовый SNMP-агент, с веб-дашбордом и уведомлениями для модернизации DC UPS 12В 3А роутера/сервера.
 
 [![Platform](https://img.shields.io/badge/platform-ESP32-blue)]()
-[![Release](https://img.shields.io/badge/release-R11.0-green)]()
+[![Release](https://img.shields.io/badge/release-R11.2-green)]()
 [![License](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 [![YouTube](https://img.shields.io/badge/YouTube-video-red?logo=youtube)](https://youtu.be/xlYLajyg3V0)
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Open_Dashboard-blueviolet?logo=github)](https://ganc777.github.io/SNMP_FOR_DC_UPS/)
@@ -353,7 +353,7 @@ QNAP NAS корректно выключался при аварии питан�
 SPIFFS — **1,2 МБ**. В дефолтной схеме приложение упирается в размер
 (свободно ~9,6 КБ), поэтому Custom UPS — рабочий вариант.
 
-**R11.0 — размер прошивки (проверено на реальных сборках):**
+**R11.2 — размер прошивки (проверено на реальных сборках):**
 `SNMP_UPS_ESP32_WEB.ino.bin` = **1 300 896 байт**.
 
 | Схема | Слот приложения | Свободно | Запас |
@@ -361,7 +361,7 @@ SPIFFS — **1,2 МБ**. В дефолтной схеме приложение �
 | **Custom UPS (1.4MB APP)** | 1 441 792 (`0x160000`) | **140 896 байт** | ~9,8% — рабочий вариант |
 | Default 4MB with spiffs (1.2MB APP) | 1 310 720 (`0x140000`) | **9 824 байта** | ~0,75% — **впритык, не рекомендуется** |
 
-> ⚠️ «Скетч использует 1 294 313 байт» в IDE — это сумма секций ELF; сам `.bin`
+> ⚠️ «Скетч использует 1 294 321 байт» в IDE — это сумма секций ELF; сам `.bin`
 > на ~6,5 КБ больше (заголовки образа, выравнивание). В дефолтной схеме
 > прошивка формально влезает, но любая следующая правка или другая версия
 > библиотеки даст `Sketch too big` (и может сорвать OTA). Собирайте
@@ -888,7 +888,7 @@ runtime (ч)      = E_остаток / P_нагрузки
  "battery_critical":false,"battery_pct":100,"runtime_sec":11544,
  "sec_on_batt":0,"power_losses":0,"uptime_sec":3821,"uptime_str":"0d 01:03:41",
  "ntp_synced":true,"temp_c":53.4,"heap_free":214332,"ip":"192.168.1.150",
- "ssid":"A2G","rssi":-57,"wifi_state":"CONNECTED","wol_status":"IDLE",
+ "ssid":"MyWiFi","rssi":-57,"wifi_state":"CONNECTED","wol_status":"IDLE",
  "tg_status":"ACTIVE","em_status":"OFF","log_total":18432}
 ```
 
@@ -1154,6 +1154,28 @@ debugInit → storageLoad → storageDump → adcInit → upsInit
 ---
 
 ## История изменений
+
+### R11.2 (29.11.2026)
+
+- **Кнопка «Тест» в MQTT больше не публикует `status` дважды**:
+  его уже публикует `mqConnect()` при подключении, отдельный вызов
+  из `mqttSendTest()` убран (`mqtt.cpp`).
+- Перед тестовым переподключением публикуется `availability=offline`,
+  чтобы подписчик видел корректную последовательность `offline → online`
+  (при тесте выполняется «чистый» DISCONNECT, и LWT брокера не срабатывает).
+- **Онлайн-демо:** в `docs/index.html` реальные IP и MAC QNAP заменены
+  на заглушки (`192.168.1.100`, `AA:BB:CC:DD:EE:FF`).
+- Размер прошивки: `.bin` **1 300 896 байт** (90% от 1,4 МБ, запас ~137 КБ).
+
+### R11.1 (29.11.2026)
+
+- **Фикс:** в MQTT статус публиковался дважды сразу после подключения
+  к брокеру (и после каждого реконнекта). Причина — `now` брался до
+  блокирующего `mqConnect()`, а `s_lastStatMs` выставлялся после него:
+  разность переполнялась (unsigned) и периодика срабатывала мгновенно.
+  Теперь `now` пересчитывается после коннекта (`mqtt.cpp`).
+- Размер прошивки: `.bin` **1 300 912 байт** (90% от раздела 1,4 МБ,
+  запас ~137 КБ), RAM globals ~54,7 КБ (16%).
 
 ### R11.0 (29.11.2026)
 
