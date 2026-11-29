@@ -1,6 +1,6 @@
 //==============================================================
 // SNMP_FOR_DC_UPS
-// Release : R10.9
+// Release : R11.0
 // File    : config.h
 //==============================================================
 // Конфигурация устройства. Значения ниже — ДЕФОЛТЫ.
@@ -31,6 +31,9 @@
 //   R10.9: OTA-логин/пароль перенесены в NVS + добавлены в UI.
 //          OTA_USERNAME/OTA_PASSWORD остались как ДЕФОЛТЫ для
 //          первого запуска (когда NVS пуста).
+//   R11.0: FW_RELEASE = "R11.0". Добавлены дефолты MQTT
+//          (блок 19): адрес брокера, порт, логин/пароль,
+//          база топиков, период публикации, маска событий.
 //==============================================================
 
 #ifndef CONFIG_H
@@ -40,7 +43,7 @@
 // 1. ИДЕНТИФИКАЦИЯ УСТРОЙСТВА
 //--------------------------------------------------------------
 #define FW_NAME              "SNMP_FOR_DC_UPS"
-#define FW_RELEASE           "R10.9"
+#define FW_RELEASE           "R11.0"
 #define FW_DEVICE_NAME       "SNMP_FOR_DC_UPS_ESP32_WEB"
 #define FW_MANUFACTURER      "Ganc777"
 #define FW_MODEL             "ESP32-ETH01 v1.4 DC UPS Monitor"
@@ -96,7 +99,7 @@
 // 8. СЕТЬ
 //--------------------------------------------------------------
 #define NET_USE_DHCP_DEFAULT false
-#define NET_IP_DEFAULT       "192.168.1.150"
+#define NET_IP_DEFAULT       "192.168.1.153"
 #define NET_MASK_DEFAULT     "255.255.255.0"
 #define NET_GW_DEFAULT       "192.168.1.1"
 #define NET_DNS_DEFAULT      "192.168.1.1"
@@ -198,5 +201,21 @@
 #define EM_EVENTS_DEFAULT    0x00FF
 #define EM_SEND_TIMEOUT_MS   15000UL
 #define EM_QUEUE_SIZE        10
+
+//--------------------------------------------------------------
+// 19. MQTT (R11.0)
+//--------------------------------------------------------------
+// Публикация состояния ИБП и всех событий в MQTT-брокер.
+// Логин/пароль и прочие параметры хранятся в NVS (после первого
+// сохранения через дашборд значения ниже не используются).
+#define MQTT_ENABLE_DEFAULT      false
+#define MQTT_HOST_DEFAULT        ""      // пусто — брокер не задан
+#define MQTT_PORT_DEFAULT        1883
+#define MQTT_USER_DEFAULT        ""      // пусто — без авторизации
+#define MQTT_PASS_DEFAULT        ""
+#define MQTT_CLIENTID_DEFAULT    ""      // пусто — авто из MAC-адреса
+#define MQTT_TOPIC_BASE_DEFAULT  "snmp_ups"
+#define MQTT_PERIOD_DEFAULT      60      // сек; 0 — только по событию
+#define MQTT_EVENTS_DEFAULT      0x00FF  // все 8 категорий
 
 #endif // CONFIG_H
