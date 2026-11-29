@@ -1,6 +1,6 @@
 //==============================================================
 // SNMP_FOR_DC_UPS
-// Release : R11.0
+// Release : R11.2
 // File    : mqtt.cpp
 //==============================================================
 // Реализация MQTT-клиента (PubSubClient, MQTT 3.1.1, TCP 1883).
@@ -29,6 +29,17 @@
 //
 // История:
 //   R11.0: модуль создан.
+//   R11.1: исправлен дубль публикации <base>/status сразу после
+//          подключения: now брался ДО блокирующего mqConnect(),
+//          а s_lastStatMs выставлялся уже ПОСЛЕ него, поэтому
+//          now - s_lastStatMs переполнялось (unsigned) и проверка
+//          периода срабатывала мгновенно. Теперь now обновляется
+//          после успешного коннекта.
+//   R11.2: тест из дашборда больше не публикует status дважды
+//          (его уже публикует mqConnect()); перед тестовым
+//          переподключением публикуется availability=offline,
+//          иначе подписчик видел online без предшествующего offline
+//          (DISCONNECT чистый, LWT брокера не срабатывает).
 //==============================================================
 
 #include "mqtt.h"
@@ -430,6 +441,13 @@ void mqttLoop() {
         return;
     }
 
+    // R11.1: mqConnect() блокирующий (DNS + TCP + CONNACK), и внутри
+    // он выставил s_lastStatMs уже ПОЗЖЕ значения now, взятого до
+    // попытки подключения. Пересчитываем now, иначе разность
+    // now - s_lastStatMs уходит в unsigned-переполнение и шаг 6
+    // публикует статус второй раз сразу после коннекта.
+    now = millis();
+
     // 5. Смена состояния ИБП — публикуем статус немедленно.
     UpsStatus st = upsGetStatus();
     if ((int8_t)st.state != s_prevState) {
@@ -495,18 +513,23 @@ bool mqttSendTest() {
 
     // Тест всегда начинает с чистого соединения — так проверяются
     // именно те настройки, что сейчас введены в дашборде.
+    // R11.2: перед отключением помечаем себя offline; DISCONNECT
+    // чистый, LWT брокера не сработает, и без этого подписчик
+    // увидел бы online без предшествующего offline.
     if (s_mqtt->connected()) {
+        mqPublish(s_topicAvail, MQ_LWT_OFFLINE, true);
         s_mqtt->disconnect();
     }
     s_online = false;
 
+    // mqConnect() сам публикует availability=online и status,
+    // поэтому отдельная публикация статуса здесь не нужна
+    // (R11.2: убран дубль status при нажатии кнопки теста).
     if (!mqConnect()) return false;
 
-    bool okStat = mqPublish(s_topicStatus, mqBuildStatusJson(), true);
-    bool okEvt  = mqPublish(s_topicEvent,
-                            mqBuildEventJson(0, String("MQTT test publish")),
-                            false);
-    return okStat && okEvt;
+    return mqPublish(s_topicEvent,
+                     mqBuildEventJson(0, String("MQTT test publish")),
+                     false);
 }
 
 //--------------------------------------------------------------
