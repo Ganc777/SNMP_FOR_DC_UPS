@@ -1,6 +1,6 @@
 //==============================================================
 // SNMP_FOR_DC_UPS
-// Release : R10.6
+// Release : R11.0
 // File    : SNMP_UPS_ESP32_WEB.ino
 //==============================================================
 // Главный скетч.
@@ -20,6 +20,9 @@
 //          Дополнительно boot-отчёт инициируется при загрузке
 //          через 5 сек в loop() — если очередь TG/EM готова
 //          и событие boot уже залогировано.
+//   R11.0: подключён MQTT-клиент: mqttInit() вызывается сразу
+//          после loggerInit() (до события boot, чтобы оно тоже
+//          попало в публикацию), mqttLoop() — в конце loop().
 //==============================================================
 
 #include "config.h"
@@ -36,6 +39,7 @@
 #include "ntp.h"
 #include "telegram.h"
 #include "email.h"
+#include "mqtt.h"
 
 Config cfg;
 
@@ -67,6 +71,11 @@ void setup() {
     ntpInit(cfg);
 
     loggerInit();
+
+    // R11.0: MQTT инициализируем ДО первого события, чтобы
+    // событие boot тоже попало в очередь на публикацию.
+    mqttInit(cfg);
+
     loggerEvent("boot " FW_RELEASE);
 
     snmpInit(cfg);
@@ -176,4 +185,5 @@ void loop() {
     webLoop();
     telegramLoop();
     emailLoop();
+    mqttLoop();
 }
