@@ -1,6 +1,6 @@
 //==============================================================
 // SNMP_FOR_DC_UPS
-// Release : R10.2
+// Release : R11.0
 // File    : logger.cpp
 //==============================================================
 // Логирование + локализация RU/EN + определение характеристик
@@ -26,6 +26,10 @@
 //          - Timestamp без NTP — "up HH:MM:SS".
 //          - TG:OK / TG:FAIL / EM:OK / EM:FAIL.
 //          - NTP-лог: "NTP synced (sched, 1/3)" / "NTP FAILED (sched, 3/3)".
+//   R11.0: все события дополнительно передаются в MQTT через
+//          mqttNotify() (включая события без категории — bit == 0).
+//          Публикация идёт из mqttLoop(), сам вызов только
+//          ставит событие в очередь.
 //==============================================================
 
 #include "logger.h"
@@ -36,6 +40,7 @@
 #include "ups.h"
 #include "telegram.h"
 #include "email.h"
+#include "mqtt.h"
 #include <LittleFS.h>
 #include <stdarg.h>
 
@@ -416,6 +421,10 @@ void loggerEvent(const char *fmt, ...) {
         telegramNotify(bit, String(msg));
         emailNotify(bit, String(msg));
     }
+
+    // R11.0: КАЖДОЕ событие уходит в MQTT (в т.ч. без категории).
+    // Только постановка в очередь — отправка в mqttLoop().
+    mqttNotify(bit, String(msg));
 }
 
 //--------------------------------------------------------------
@@ -443,6 +452,9 @@ void loggerEventCat(uint16_t tgBit, const char *fmt, ...) {
         telegramNotify(tgBit, String(msg));
         emailNotify(tgBit, String(msg));
     }
+
+    // R11.0: событие с явной категорией — тоже в MQTT.
+    mqttNotify(tgBit, String(msg));
 }
 
 //--------------------------------------------------------------
