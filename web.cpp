@@ -1,6 +1,6 @@
 //==============================================================
 // SNMP_FOR_DC_UPS
-// Release : R10.9
+// Release : R11.0
 // File    : web.cpp
 //==============================================================
 // Веб-сервер: дашборд, настройки, калибровка, логи, OTA.
@@ -24,6 +24,14 @@
 //          - Все tooltip-ы локализованы RU/EN.
 //          - График: minStepSize=0.1 В по оси Y, чтобы не
 //            дробить деление при единственной серии.
+//   R11.0: - Новая вкладка «MQTT»: включение, адрес/порт брокера,
+//            логин/пароль, Client ID, база топиков, период
+//            публикации статуса, маска событий, кнопка теста.
+//          - Поля mq* добавлены в /api/config (GET и POST),
+//            /api/config_reset_pane понимает панель "mqtt".
+//          - /api/status отдаёт mqtt_status_code и mqtt_status_queue.
+//          - Новый эндпоинт /api/mqtt_test.
+//          - Локализация новых полей и подсказок RU/EN.
 //==============================================================
 
 #include "web.h"
@@ -37,6 +45,7 @@
 #include "ntp.h"
 #include "telegram.h"
 #include "email.h"
+#include "mqtt.h"
 #include <WebServer.h>
 #include <LittleFS.h>
 #include <ElegantOTA.h>
@@ -309,6 +318,7 @@ static const char DASHBOARD_HTML[] PROGMEM = R"HTMLDOC(
   <button data-tab="wol" data-i18n="tabWol">Автозапуск</button>
   <button data-tab="tg" data-i18n="tabTg">Telegram</button>
   <button data-tab="em" data-i18n="tabEm">Email</button>
+  <button data-tab="mqtt">MQTT</button>
   <button data-tab="chart" data-i18n="tabChart">Графики</button>
   <button data-tab="log" data-i18n="tabLog">Логи</button>
   <button data-tab="ota" data-i18n="tabOta">Обновление</button>
@@ -644,6 +654,83 @@ static const char DASHBOARD_HTML[] PROGMEM = R"HTMLDOC(
   </div>
 </div>
 
+<div class="tab-pane" id="tab-mqtt">
+  <h2 data-i18n="mqTitle">Публикация в MQTT</h2>
+  <div class="info" data-i18n="mqInfo">
+    Состояние ИБП и все события публикуются в MQTT-брокер (Mosquitto, Home Assistant).<br>
+    Топики: &lt;база&gt;/status (JSON состояния, retained), &lt;база&gt;/event (JSON события),
+    &lt;база&gt;/availability (online/offline через LWT).<br>
+    Адрес, логин и пароль хранятся в NVS и не попадают в код прошивки.<br>
+    Категории событий фильтруют, какие события публиковать.
+  </div>
+  <div class="row2">
+    <div><div class="label"><span data-i18n="lblMqHost">MQTT-сервер</span><span class="fi" data-tip="tipMqHost"></span></div>
+      <input id="c_mqHost" placeholder="192.168.1.100">
+      <div class="dupe" data-i18n="mqHostHint">IP или имя брокера</div>
+    </div>
+    <div><div class="label"><span data-i18n="lblMqPort">Порт</span><span class="fi" data-tip="tipMqPort"></span></div>
+      <input id="c_mqPort" type="number" placeholder="1883"></div>
+  </div>
+  <div class="row2">
+    <div><div class="label"><span data-i18n="lblMqUser">Логин</span><span class="fi" data-tip="tipMqUser"></span></div>
+      <input id="c_mqUser" placeholder="">
+      <div class="dupe" data-i18n="mqUserHint">Пусто — без авторизации</div>
+    </div>
+    <div><div class="label"><span data-i18n="lblMqPass">Пароль</span><span class="fi" data-tip="tipMqPass"></span></div>
+      <input id="c_mqPass" type="password" placeholder="******">
+      <div class="dupe" data-i18n="mqPassHint">Пустое поле — пароль не меняется</div>
+    </div>
+  </div>
+  <div class="row2">
+    <div><div class="label"><span data-i18n="lblMqBase">База топиков</span><span class="fi" data-tip="tipMqBase"></span></div>
+      <input id="c_mqBase" placeholder="snmp_ups/ups1">
+      <div class="dupe" data-i18n="mqBaseHint">Префикс всех топиков, без хвостового «/»</div>
+    </div>
+    <div><div class="label"><span data-i18n="lblMqClientId">Client ID</span><span class="fi" data-tip="tipMqClientId"></span></div>
+      <input id="c_mqClientId" placeholder="auto">
+      <div class="dupe" data-i18n="mqClientHint">Пусто — авто из MAC-адреса</div>
+    </div>
+  </div>
+  <div class="row2">
+    <div><div class="label"><span data-i18n="lblMqEnabled">Публикация включена</span><span class="fi" data-tip="tipMqEnable"></span></div>
+      <select id="c_mqEnable">
+        <option value="1" data-i18n="yes">Да</option>
+        <option value="0" data-i18n="no">Нет</option>
+      </select>
+    </div>
+    <div><div class="label"><span data-i18n="lblMqPeriod">Период публикации статуса</span><span class="fi" data-tip="tipMqPeriod"></span></div>
+      <select id="c_mqPeriod">
+        <option value="0" data-i18n="mqPeriodOff">Только по событию</option>
+        <option value="30" data-i18n="mqPeriod30">30 секунд</option>
+        <option value="60" data-i18n="mqPeriod60">60 секунд</option>
+        <option value="120" data-i18n="mqPeriod120">120 секунд</option>
+      </select>
+    </div>
+  </div>
+
+  <h2 data-i18n="mqEvents">События для публикации</h2>
+  <div class="tgcats">
+    <label><input type="checkbox" id="mqt_power"> <span data-i18n="evPower">Питание</span></label>
+    <label><input type="checkbox" id="mqt_batt">  <span data-i18n="evBatt">Батарея</span></label>
+    <label><input type="checkbox" id="mqt_wol">   <span>WoL</span></label>
+    <label><input type="checkbox" id="mqt_boot">  <span data-i18n="evBoot">Перезагрузки</span></label>
+    <label><input type="checkbox" id="mqt_wifi">  <span data-i18n="evWifi">Wi-Fi</span></label>
+    <label><input type="checkbox" id="mqt_snmp">  <span>SNMP</span></label>
+    <label><input type="checkbox" id="mqt_ntp">   <span>NTP</span></label>
+    <label><input type="checkbox" id="mqt_temp">  <span data-i18n="evTemp">Температура</span></label>
+  </div>
+
+  <div class="sub" style="margin-top:14px">
+    <span data-i18n="curStatus">Текущий статус</span>: <b id="mqtt_status">—</b>
+  </div>
+
+  <div class="pane-actions">
+    <button onclick="saveAllPanes()" data-i18n="saveChanges">Сохранить изменения</button>
+    <button class="danger" onclick="resetPane('mqtt')" data-i18n="resetChanges">Сбросить изменения</button>
+    <button class="ok" onclick="mqttTest()" data-i18n="mqTestBtn">Опубликовать тестовое сообщение</button>
+  </div>
+</div>
+
 <div class="tab-pane" id="tab-chart">
   <div class="rangebtns" id="rangeRow">
     <span id="rangeRowInner"></span>
@@ -818,6 +905,9 @@ let lastTgCode  = 'NOTSET';
 let lastTgSec   = 0;
 let lastEmCode  = 'NOTSET';
 let lastEmSec   = 0;
+// R11.0: статус MQTT
+let lastMqCode  = 'NOTSET';
+let lastMqSec   = 0;
 let lastStateName = 'NORMAL';
 
 let chartRange   = 'hours';
@@ -935,6 +1025,48 @@ const i18n = {
     emPassHint: "Mail.ru: Настройки → Пароли для внешних приложений",
     emEvents: "События для отправки",
     emTestBtn: "Отправить тестовое письмо",
+
+    // ---------- R11.0: MQTT ----------
+    mqTitle: "Публикация в MQTT",
+    mqInfo: "Состояние ИБП и все события публикуются в MQTT-брокер (Mosquitto, Home Assistant).<br>Топики: &lt;база&gt;/status (JSON состояния, retained), &lt;база&gt;/event (JSON события), &lt;база&gt;/availability (online/offline через LWT).<br>Адрес, логин и пароль хранятся в NVS и не попадают в код прошивки.<br>Категории событий фильтруют, какие события публиковать.",
+    lblMqHost: "MQTT-сервер",
+    lblMqPort: "Порт",
+    lblMqUser: "Логин",
+    lblMqPass: "Пароль",
+    lblMqBase: "База топиков",
+    lblMqClientId: "Client ID",
+    lblMqEnabled: "Публикация включена",
+    lblMqPeriod: "Период публикации статуса",
+    mqHostHint: "IP или имя брокера",
+    mqUserHint: "Пусто — без авторизации",
+    mqPassHint: "Пустое поле — пароль не меняется",
+    mqBaseHint: "Префикс всех топиков, без хвостового «/»",
+    mqClientHint: "Пусто — авто из MAC-адреса",
+    mqPeriodOff: "Только по событию",
+    mqPeriod30: "30 секунд",
+    mqPeriod60: "60 секунд",
+    mqPeriod120: "120 секунд",
+    mqEvents: "События для публикации",
+    mqTestBtn: "Опубликовать тестовое сообщение",
+    mqStNotSet: "Не настроен",
+    mqStOff: "Отключён",
+    mqStOffline: "Нет связи с брокером",
+    mqStQueue: "Онлайн, очередь: {s}",
+    mqStOnline: "Онлайн",
+    confirmMqTest: "Отправить тестовое сообщение в MQTT-брокер?",
+    mqTestOk: "Публикация выполнена",
+    mqTestErr: "Публикация не удалась",
+    paneMq: "MQTT",
+
+    tipMqHost: "Адрес MQTT-брокера (IP или DNS-имя). Для локального Mosquitto — IP сервера.",
+    tipMqPort: "Порт брокера. Стандартный — 1883 (без шифрования).",
+    tipMqUser: "Логин брокера. Если брокер без авторизации — оставьте пустым.",
+    tipMqPass: "Пароль брокера. Хранится в NVS. Пустое поле — пароль не перезаписывается.",
+    tipMqBase: "Префикс всех топиков. Например, snmp_ups/ups1 даст топики snmp_ups/ups1/status, /event и /availability.",
+    tipMqClientId: "Уникальный идентификатор клиента. Пусто — формируется автоматически из имени устройства и MAC.",
+    tipMqEnable: "Включить публикацию состояния и событий в MQTT-брокер.",
+    tipMqPeriod: "Как часто публиковать статус, если состояние не меняется. События публикуются всегда сразу. «Только по событию» — периодической публикации нет.",
+
     rangeHours: "Час",
     rangeDay: "Сутки",
     chartHint: "График строится из лога напряжений.",
@@ -1243,6 +1375,48 @@ const i18n = {
     emPassHint: "Mail.ru: Settings → External app passwords",
     emEvents: "Events to send",
     emTestBtn: "Send test email",
+
+    // ---------- R11.0: MQTT ----------
+    mqTitle: "MQTT publishing",
+    mqInfo: "UPS state and all events are published to an MQTT broker (Mosquitto, Home Assistant).<br>Topics: &lt;base&gt;/status (state JSON, retained), &lt;base&gt;/event (event JSON), &lt;base&gt;/availability (online/offline via LWT).<br>Broker address, login and password are stored in NVS and never compiled into the firmware.<br>Event categories filter which events are published.",
+    lblMqHost: "MQTT broker",
+    lblMqPort: "Port",
+    lblMqUser: "Login",
+    lblMqPass: "Password",
+    lblMqBase: "Topic base",
+    lblMqClientId: "Client ID",
+    lblMqEnabled: "Publishing enabled",
+    lblMqPeriod: "Status publish period",
+    mqHostHint: "Broker IP or hostname",
+    mqUserHint: "Empty — no authentication",
+    mqPassHint: "Empty field — password is not changed",
+    mqBaseHint: "Prefix for all topics, no trailing «/»",
+    mqClientHint: "Empty — auto from MAC address",
+    mqPeriodOff: "On event only",
+    mqPeriod30: "30 seconds",
+    mqPeriod60: "60 seconds",
+    mqPeriod120: "120 seconds",
+    mqEvents: "Events to publish",
+    mqTestBtn: "Publish test message",
+    mqStNotSet: "Not configured",
+    mqStOff: "Disabled",
+    mqStOffline: "No connection to broker",
+    mqStQueue: "Online, queue: {s}",
+    mqStOnline: "Online",
+    confirmMqTest: "Publish a test message to the MQTT broker?",
+    mqTestOk: "Publish succeeded",
+    mqTestErr: "Publish failed",
+    paneMq: "MQTT",
+
+    tipMqHost: "MQTT broker address (IP or DNS name). For a local Mosquitto — the server IP.",
+    tipMqPort: "Broker port. Default is 1883 (no encryption).",
+    tipMqUser: "Broker login. Leave empty if the broker allows anonymous access.",
+    tipMqPass: "Broker password. Stored in NVS. An empty field keeps the current password.",
+    tipMqBase: "Prefix for all topics. For example, snmp_ups/ups1 gives snmp_ups/ups1/status, /event and /availability.",
+    tipMqClientId: "Unique client identifier. Empty — generated from the device name and MAC.",
+    tipMqEnable: "Enable publishing of state and events to the MQTT broker.",
+    tipMqPeriod: "How often to publish state when nothing changes. Events are always published immediately. «On event only» disables periodic publishing.",
+
     rangeHours: "Hour",
     rangeDay: "Day",
     chartHint: "Chart is built from the voltage log.",
@@ -1552,6 +1726,22 @@ function updateEmStatus() {
 }
 
 //=================================================================
+// R11.0: статус MQTT (вкладка MQTT)
+//=================================================================
+function updateMqttStatus() {
+  let s = '';
+  switch (lastMqCode) {
+    case 'NOTSET':  s = tr('mqStNotSet'); break;
+    case 'OFF':     s = tr('mqStOff'); break;
+    case 'OFFLINE': s = tr('mqStOffline'); break;
+    case 'QUEUE':   s = tr('mqStQueue').replace('{s}', lastMqSec); break;
+    default:        s = tr('mqStOnline'); break;
+  }
+  const el = document.getElementById('mqtt_status');
+  if (el) el.textContent = s;
+}
+
+//=================================================================
 // Селекты часа/минуты для начала окна NTP
 //=================================================================
 function initNtpTimeSelects() {
@@ -1645,6 +1835,7 @@ function applyLang(lang) {
   updateWolStatus();
   updateTgStatus();
   updateEmStatus();
+  updateMqttStatus();
   renderRangeRow();
 }
 
@@ -2208,6 +2399,12 @@ async function refresh() {
       lastEmSec  = j.em_status_queue || 0;
       updateEmStatus();
     }
+    // R11.0: статус MQTT (только вкладка MQTT)
+    if (j.mqtt_status_code !== undefined) {
+      lastMqCode = j.mqtt_status_code;
+      lastMqSec  = j.mqtt_status_queue || 0;
+      updateMqttStatus();
+    }
 
     if (j.log_size !== undefined) {
       document.getElementById('lc_logsize').textContent = fmtBytes(j.log_size);
@@ -2635,6 +2832,8 @@ const PANE_FIELDS = {
   tg:   ['tgToken','tgChatId','tgEnable','tgPeriod','tgEvents'],
   em:   ['emSmtpHost','emSmtpPort','emUser','emPass','emFrom','emTo',
          'emEnable','emPeriod','emEvents'],
+  mqtt: ['mqHost','mqPort','mqUser','mqPass','mqClientId','mqBase',
+         'mqEnable','mqPeriod'],
   ota:  ['otaUser','otaPass']
 };
 
@@ -2678,6 +2877,18 @@ function collectAllFields() {
   if (document.getElementById('emt_ntp').checked)   emMask |= 0x0040;
   if (document.getElementById('emt_temp').checked)  emMask |= 0x0080;
   body.emEvents = emMask;
+
+  // R11.0: MQTT — маска категорий событий
+  let mqMask = 0;
+  if (document.getElementById('mqt_power').checked) mqMask |= 0x0001;
+  if (document.getElementById('mqt_batt').checked)  mqMask |= 0x0002;
+  if (document.getElementById('mqt_wol').checked)   mqMask |= 0x0004;
+  if (document.getElementById('mqt_boot').checked)  mqMask |= 0x0008;
+  if (document.getElementById('mqt_wifi').checked)  mqMask |= 0x0010;
+  if (document.getElementById('mqt_snmp').checked)  mqMask |= 0x0020;
+  if (document.getElementById('mqt_ntp').checked)   mqMask |= 0x0040;
+  if (document.getElementById('mqt_temp').checked)  mqMask |= 0x0080;
+  body.mqEvents = mqMask;
 
   body.informPeriodSec = 30;
 
@@ -2758,6 +2969,17 @@ async function loadConfig() {
   document.getElementById('emt_ntp').checked   = !!(emask & 0x0040);
   document.getElementById('emt_temp').checked  = !!(emask & 0x0080);
 
+  // R11.0: MQTT — маска категорий событий
+  const mqmask = (c.mqEvents !== undefined) ? parseInt(c.mqEvents) : 0x00FF;
+  document.getElementById('mqt_power').checked = !!(mqmask & 0x0001);
+  document.getElementById('mqt_batt').checked  = !!(mqmask & 0x0002);
+  document.getElementById('mqt_wol').checked   = !!(mqmask & 0x0004);
+  document.getElementById('mqt_boot').checked  = !!(mqmask & 0x0008);
+  document.getElementById('mqt_wifi').checked  = !!(mqmask & 0x0010);
+  document.getElementById('mqt_snmp').checked  = !!(mqmask & 0x0020);
+  document.getElementById('mqt_ntp').checked   = !!(mqmask & 0x0040);
+  document.getElementById('mqt_temp').checked  = !!(mqmask & 0x0080);
+
   if (c.tgPeriod !== undefined) {
     document.getElementById('c_tgPeriod').value = c.tgPeriod;
   }
@@ -2785,6 +3007,7 @@ function paneName(pane) {
     case 'wol':  return tr('paneWol');
     case 'tg':   return tr('paneTg');
     case 'em':   return tr('paneEm');
+    case 'mqtt': return tr('paneMq');
     case 'ota':  return tr('paneOta');
     default:     return pane;
   }
@@ -2869,6 +3092,18 @@ async function emTest() {
     const j = await r.json();
     showMsg(j.ok ? tr('emTestOk') : tr('emTestErr'), j.ok);
   } else showMsg(tr('emTestErr'), false);
+}
+
+//=================================================================
+// R11.0: тест MQTT — переподключиться и опубликовать статус
+//=================================================================
+async function mqttTest() {
+  if (!confirm(tr('confirmMqTest'))) return;
+  const r = await fetch('/api/mqtt_test', {method:'POST'});
+  if (r.ok) {
+    const j = await r.json();
+    showMsg(j.ok ? tr('mqTestOk') : tr('mqTestErr'), j.ok);
+  } else showMsg(tr('mqTestErr'), false);
 }
 
 //=================================================================
@@ -3016,6 +3251,9 @@ static void handleApiStatus() {
     j += "\"lfs_total\":" + String((unsigned long)LittleFS.totalBytes()) + ",";
     j += "\"ui_lang\":\"" + s_cfg.uiLang + "\",";
     j += "\"ui_event_mask\":" + String((unsigned)s_cfg.uiEventMask) + ",";
+    // R11.0: статус MQTT для вкладки MQTT
+    j += "\"mqtt_status_code\":\"" + mqttStatusCode() + "\",";
+    j += "\"mqtt_status_queue\":" + String((unsigned long)mqttQueueSize()) + ",";
     j += "\"lfs_free\":"  + String((unsigned long)(LittleFS.totalBytes() - LittleFS.usedBytes()));
     j += "}";
     s_server.send(200, "application/json", j);
@@ -3077,6 +3315,16 @@ static void handleApiConfigGet() {
     j += "\"emEnable\":" + String(s_cfg.emEnable ? 1 : 0) + ",";
     j += "\"emPeriod\":" + String((unsigned)s_cfg.emPeriod) + ",";
     j += "\"emEvents\":" + String((unsigned)s_cfg.emEvents) + ",";
+    // R11.0: MQTT
+    j += "\"mqEnable\":" + String(s_cfg.mqEnable ? 1 : 0) + ",";
+    j += "\"mqHost\":\"" + s_cfg.mqHost + "\",";
+    j += "\"mqPort\":" + String((unsigned)s_cfg.mqPort) + ",";
+    j += "\"mqUser\":\"" + s_cfg.mqUser + "\",";
+    j += "\"mqPass\":\"" + s_cfg.mqPass + "\",";
+    j += "\"mqClientId\":\"" + s_cfg.mqClientId + "\",";
+    j += "\"mqBase\":\"" + s_cfg.mqBase + "\",";
+    j += "\"mqPeriod\":" + String((unsigned)s_cfg.mqPeriod) + ",";
+    j += "\"mqEvents\":" + String((unsigned)s_cfg.mqEvents) + ",";
     j += "\"uiLang\":\"" + s_cfg.uiLang + "\",";
     j += "\"uiEventMask\":" + String((unsigned)s_cfg.uiEventMask) + ",";
     j += "\"otaUser\":\"" + s_cfg.otaUser + "\",";
@@ -3189,6 +3437,38 @@ static void handleApiConfigPost() {
     if (jsonGetInt   (body, "emPeriod", i))       s_cfg.emPeriod = (uint16_t)i;
     if (jsonGetInt   (body, "emEvents", i))       s_cfg.emEvents = (uint16_t)i;
 
+    // R11.0: MQTT. Пароль по пустому полю не перезаписываем
+    // (как у OTA), иначе достаточно открыть дашборд и сохранить,
+    // чтобы случайно стереть рабочий пароль брокера.
+    if (jsonGetInt   (body, "mqEnable", i))       s_cfg.mqEnable = (i != 0);
+    if (jsonGetString(body, "mqHost", s)) {
+        s.trim();
+        s_cfg.mqHost = s;
+    }
+    if (jsonGetInt   (body, "mqPort", i)) {
+        if (i > 0) s_cfg.mqPort = (uint16_t)i;
+    }
+    if (jsonGetString(body, "mqUser", s)) {
+        s.trim();
+        s_cfg.mqUser = s;
+    }
+    if (jsonGetString(body, "mqPass", s)) {
+        if (s.length() > 0) s_cfg.mqPass = s;
+    }
+    if (jsonGetString(body, "mqClientId", s)) {
+        s.trim();
+        s_cfg.mqClientId = s;
+    }
+    if (jsonGetString(body, "mqBase", s)) {
+        s.trim();
+        s_cfg.mqBase = s;
+    }
+    if (jsonGetInt   (body, "mqPeriod", i)) {
+        if (i < 0) i = 0;
+        s_cfg.mqPeriod = (uint16_t)i;
+    }
+    if (jsonGetInt   (body, "mqEvents", i))       s_cfg.mqEvents = (uint16_t)i;
+
     if (jsonGetString(body, "uiLang", s))         s_cfg.uiLang = s;
     if (jsonGetInt   (body, "uiEventMask", i))    s_cfg.uiEventMask = (uint16_t)i;
 
@@ -3202,6 +3482,7 @@ static void handleApiConfigPost() {
     storageSave(s_cfg);
     telegramSetConfig(s_cfg);
     emailSetConfig(s_cfg);
+    mqttSetConfig(s_cfg);
     ntpSetConfig(s_cfg);
     ElegantOTA.setAuth(s_cfg.otaUser.c_str(), s_cfg.otaPass.c_str());
     s_server.send(200, "application/json", "{\"ok\":true}");
@@ -3285,6 +3566,17 @@ static void handleApiConfigResetPane() {
         s_cfg.emEnable   = def.emEnable;
         s_cfg.emPeriod   = def.emPeriod;
         s_cfg.emEvents   = def.emEvents;
+    } else if (pane == "mqtt") {
+        // R11.0: сброс панели MQTT к дефолтам config.h
+        s_cfg.mqEnable   = def.mqEnable;
+        s_cfg.mqHost     = def.mqHost;
+        s_cfg.mqPort     = def.mqPort;
+        s_cfg.mqUser     = def.mqUser;
+        s_cfg.mqPass     = def.mqPass;
+        s_cfg.mqClientId = def.mqClientId;
+        s_cfg.mqBase     = def.mqBase;
+        s_cfg.mqPeriod   = def.mqPeriod;
+        s_cfg.mqEvents   = def.mqEvents;
     } else if (pane == "ota") {
         s_cfg.otaUser = def.otaUser;
         s_cfg.otaPass = def.otaPass;
@@ -3295,6 +3587,7 @@ static void handleApiConfigResetPane() {
     storageSave(s_cfg);
     telegramSetConfig(s_cfg);
     emailSetConfig(s_cfg);
+    mqttSetConfig(s_cfg);
     ntpSetConfig(s_cfg);
     DbgInfo("Web: config reset pane '%s'", pane.c_str());
     loggerEvent("Config reset pane '%s' via web", pane.c_str());
@@ -3362,6 +3655,15 @@ static void handleApiTelegramTest() {
 
 static void handleApiEmailTest() {
     bool ok = emailSendTest();
+    s_server.send(200, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false}");
+}
+
+//--------------------------------------------------------------
+// R11.0: тест MQTT — переподключиться текущими настройками
+// и опубликовать статус + тестовое событие.
+//--------------------------------------------------------------
+static void handleApiMqttTest() {
+    bool ok = mqttSendTest();
     s_server.send(200, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false}");
 }
 
@@ -3485,6 +3787,7 @@ void webInit(const Config &cfg) {
     s_server.on("/api/wol_manual",      HTTP_POST, handleApiWolManual);
     s_server.on("/api/telegram_test",   HTTP_POST, handleApiTelegramTest);
     s_server.on("/api/email_test",      HTTP_POST, handleApiEmailTest);
+    s_server.on("/api/mqtt_test",       HTTP_POST, handleApiMqttTest);
     s_server.on("/api/log",             HTTP_GET,  handleApiLog);
     s_server.on("/api/log_download",    HTTP_GET,  handleApiLogDownload);
     s_server.on("/api/log_clear",       HTTP_POST, handleApiLogClear);
