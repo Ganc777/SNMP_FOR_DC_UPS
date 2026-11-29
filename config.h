@@ -1,6 +1,6 @@
 //==============================================================
 // SNMP_FOR_DC_UPS
-// Release : R11.0
+// Release : R11.2
 // File    : config.h
 //==============================================================
 // Конфигурация устройства. Значения ниже — ДЕФОЛТЫ.
@@ -34,6 +34,11 @@
 //   R11.0: FW_RELEASE = "R11.0". Добавлены дефолты MQTT
 //          (блок 19): адрес брокера, порт, логин/пароль,
 //          база топиков, период публикации, маска событий.
+//   R11.1: FW_RELEASE = "R11.1". Исправлен дубль публикации
+//          status в MQTT сразу после подключения (mqtt.cpp).
+//   R11.2: FW_RELEASE = "R11.2". Тест MQTT: убран дубль status
+//          и добавлена публикация availability=offline перед
+//          тестовым переподключением (mqtt.cpp).
 //==============================================================
 
 #ifndef CONFIG_H
@@ -43,7 +48,7 @@
 // 1. ИДЕНТИФИКАЦИЯ УСТРОЙСТВА
 //--------------------------------------------------------------
 #define FW_NAME              "SNMP_FOR_DC_UPS"
-#define FW_RELEASE           "R11.0"
+#define FW_RELEASE           "R11.2"
 #define FW_DEVICE_NAME       "SNMP_FOR_DC_UPS_ESP32_WEB"
 #define FW_MANUFACTURER      "Ganc777"
 #define FW_MODEL             "ESP32-ETH01 v1.4 DC UPS Monitor"
@@ -99,7 +104,7 @@
 // 8. СЕТЬ
 //--------------------------------------------------------------
 #define NET_USE_DHCP_DEFAULT false
-#define NET_IP_DEFAULT       "192.168.1.153"
+#define NET_IP_DEFAULT       "192.168.1.150"
 #define NET_MASK_DEFAULT     "255.255.255.0"
 #define NET_GW_DEFAULT       "192.168.1.1"
 #define NET_DNS_DEFAULT      "192.168.1.1"
